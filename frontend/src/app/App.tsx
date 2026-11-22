@@ -28,7 +28,7 @@ function Sidebar() {
   const since = profile.memberSince ? new Date(profile.memberSince).getFullYear() : null;
   return (
     <aside className="sidebar">
-      <div className="logo"><div className="logo-mark" /><span className="logo-text">Forja</span></div>
+      <div className="logo"><div className="logo-mark" /><span className="logo-text">Training App</span></div>
       <nav className="nav">
         {NAV_ITEMS.map(({ key, icon: Icon }) => (
           <button key={key} className={`nav-item${nav.tab === key ? ' active' : ''}`} onClick={() => nav.goTab(key)}

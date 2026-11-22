@@ -83,7 +83,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return (
       <div className="state">
         <div className="box">
-          <div className="logo"><div className="logo-mark" /><span className="logo-text">Forja</span></div>
+          <div className="logo"><div className="logo-mark" /><span className="logo-text">Training App</span></div>
           <h2 className="h2">{error}</h2>
           <span className="muted" style={{ fontSize: 14 }}>Comprueba que el backend está en marcha en <span className="mono">{(import.meta as any).env?.VITE_API_URL ?? 'http://localhost:8200/api'}</span>.</span>
           <button className="btn btn-primary" onClick={() => { setError(null); load(true); }}>Reintentar</button>
@@ -94,7 +94,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   if (!data) {
     return (
       <div className="state">
-        <div className="logo"><div className="logo-mark" /><span className="logo-text">Forja</span></div>
+        <div className="logo"><div className="logo-mark" /><span className="logo-text">Training App</span></div>
       </div>
     );
   }

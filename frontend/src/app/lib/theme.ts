@@ -47,7 +47,7 @@ export function applyTheme(theme: ThemeKey, accent: AccentKey) {
   r.setProperty('--on-accent', a.on[dark ? 1 : 0]);
 }
 
-const KEY = 'forja.prefs';
+const KEY = 'training-app.prefs';
 export function loadLocalPrefs(): { theme: ThemeKey; accent: AccentKey } {
   try {
     const p = JSON.parse(localStorage.getItem(KEY) || '{}');
