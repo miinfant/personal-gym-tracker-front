@@ -1,199 +1,129 @@
-/**
- * EJEMPLO DE INTEGRACIÓN CON EL BACKEND
- * 
- * Este archivo muestra cómo modificar el AppContext.tsx para usar el backend
- * en lugar de datos locales.
- * 
- * Instrucciones:
- * 1. Reemplaza el contenido del archivo src/app/context/AppContext.tsx con este código
- * 2. Instala axios: npm install axios
- * 3. Asegúrate de que el backend está corriendo en http://localhost:5000
- */
+import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import {
+  api, errorMessage, Exercise, NewExercise, NewSession, PersonalRecord, Profile, Session, Summary, WeekVolume,
+} from '../lib/api';
+import { AccentKey, applyTheme, loadLocalPrefs, saveLocalPrefs, ThemeKey } from '../lib/theme';
 
-import React, { createContext, useContext, useState, ReactNode, useEffect } from 'react';
-import axios from 'axios';
-
-export type WorkoutType = 'STRENGTH' | 'CARDIO' | 'MOBILITY' | 'RECOVERY';
-
-export interface TrainingSession {
-  id: string;
-  timestamp: string;
-  targetGroup: string;
-  duration: number;
-  intensity: number;
-  type: WorkoutType;
-}
-
-export interface ExerciseSet {
-  date: string;
-  weight: number;
-  reps: number;
-  rir: number;
-}
-
-export interface Exercise {
-  id: string;
-  name: string;
-  category: string;
-  muscleGroup: string;
-  type: string;
-  difficulty: string;
-  sets: ExerciseSet[];
-}
-
-interface AppContextType {
-  theme: 'light' | 'dark';
-  toggleTheme: () => void;
-  dailySteps: number;
-  height: number;
-  weight: number;
-  trainingSessions: TrainingSession[];
+interface Data {
+  profile: Profile;
+  summary: Summary;
+  weekly: WeekVolume[];
+  sessions: Session[];
   exercises: Exercise[];
-  addTrainingSession: (session: Omit<TrainingSession, 'id'>) => Promise<void>;
-  addExercise: (exercise: Omit<Exercise, 'id' | 'sets'>) => Promise<void>;
-  addExerciseSet: (exerciseId: string, set: ExerciseSet) => Promise<void>;
-  loading: boolean;
-  error: string | null;
+  records: PersonalRecord[];
+}
+
+interface AppContextType extends Data {
+  theme: ThemeKey;
+  accent: AccentKey;
+  /** Se incrementa en cada recarga; las vistas que piden datos propios lo usan para refrescarse */
+  version: number;
+  setTheme: (t: ThemeKey) => void;
+  setAccent: (a: AccentKey) => void;
+  updateProfile: (p: Partial<Profile>) => Promise<void>;
+  createSession: (s: NewSession) => Promise<Session>;
+  deleteSession: (id: string) => Promise<void>;
+  createExercise: (e: NewExercise) => Promise<Exercise>;
+  addBodyWeight: (kg: number, date?: string) => Promise<void>;
+  toast: string | null;
+  flash: (msg: string) => void;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
-const API_BASE_URL = 'http://localhost:5000/api';
-
-// Crear instancia de axios con configuración base
-const api = axios.create({
-  baseURL: API_BASE_URL,
-  headers: {
-    'Content-Type': 'application/json'
-  }
-});
+async function fetchAll(): Promise<Data> {
+  const [profile, summary, weekly, sessions, exercises, records] = await Promise.all([
+    api.profile(), api.summary(), api.weeklyVolume(12), api.sessions(), api.exercises(), api.records(),
+  ]);
+  return { profile, summary, weekly, sessions, exercises, records };
+}
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<'light' | 'dark'>('dark');
-  const [trainingSessions, setTrainingSessions] = useState<TrainingSession[]>([]);
-  const [exercises, setExercises] = useState<Exercise[]>([]);
-  const [dailySteps, setDailySteps] = useState(12482);
-  const [height, setHeight] = useState(188);
-  const [weight, setWeight] = useState(84.2);
-  const [loading, setLoading] = useState(true);
+  const local = loadLocalPrefs();
+  const [theme, setThemeState] = useState<ThemeKey>(local.theme);
+  const [accent, setAccentState] = useState<AccentKey>(local.accent);
+  const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<number>();
 
-  // Cargar datos al montar el componente
-  useEffect(() => {
-    loadData();
+  useEffect(() => { applyTheme(theme, accent); saveLocalPrefs(theme, accent); }, [theme, accent]);
+
+  const load = useCallback(async (first = false) => {
+    try {
+      const d = await fetchAll();
+      setData(d);
+      setError(null);
+      setVersion(v => v + 1);
+      if (first) {
+        // La preferencia guardada en el servidor manda (sincroniza entre dispositivos)
+        setThemeState(d.profile.theme);
+        setAccentState(d.profile.accent);
+      }
+    } catch (e) {
+      if (first) setError(errorMessage(e));
+      else throw e;
+    }
   }, []);
 
-  const loadData = async () => {
-    try {
-      setLoading(true);
-      setError(null);
+  useEffect(() => { load(true); }, [load]);
 
-      // Cargar sesiones de entrenamiento
-      const sessionsResponse = await api.get('/trainingSessions');
-      setTrainingSessions(sessionsResponse.data);
+  const flash = useCallback((msg: string) => {
+    setToast(msg);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 2400);
+  }, []);
 
-      // Cargar ejercicios
-      const exercisesResponse = await api.get('/exercises');
-      setExercises(exercisesResponse.data);
-
-      // Cargar métricas del usuario
-      const metricsResponse = await api.get('/user/metrics');
-      const metrics = metricsResponse.data;
-      setDailySteps(metrics.dailySteps);
-      setHeight(metrics.height);
-      setWeight(metrics.weight);
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Error loading data';
-      setError(errorMessage);
-      console.error('Error loading data from backend:', err);
-      
-      // Si hay error, podrías cargar datos locales de fallback aquí
-    } finally {
-      setLoading(false);
-    }
+  const savePref = (p: Partial<Profile>) => {
+    api.updateProfile(p).then(profile => setData(d => (d ? { ...d, profile } : d))).catch(() => flash('No se pudo guardar la preferencia'));
   };
 
-  const toggleTheme = () => {
-    setTheme(prev => prev === 'dark' ? 'light' : 'dark');
-  };
-
-  const addTrainingSession = async (session: Omit<TrainingSession, 'id'>) => {
-    try {
-      const response = await api.post('/trainingSessions', session);
-      setTrainingSessions(prev => [response.data, ...prev]);
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Error adding training session';
-      setError(errorMessage);
-      console.error('Error adding training session:', err);
-      throw err;
-    }
-  };
-
-  const addExercise = async (exercise: Omit<Exercise, 'id' | 'sets'>) => {
-    try {
-      const response = await api.post('/exercises', exercise);
-      setExercises(prev => [...prev, { ...response.data, sets: [] }]);
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Error adding exercise';
-      setError(errorMessage);
-      console.error('Error adding exercise:', err);
-      throw err;
-    }
-  };
-
-  const addExerciseSet = async (exerciseId: string, set: ExerciseSet) => {
-    try {
-      const response = await api.post(`/exercises/${exerciseId}/sets`, set);
-      // El response contiene el ejercicio actualizado
-      setExercises(prev => prev.map(ex =>
-        ex.id === exerciseId ? response.data : ex
-      ));
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Error adding exercise set';
-      setError(errorMessage);
-      console.error('Error adding exercise set:', err);
-      throw err;
-    }
-  };
-
-  // Mostrar loading mientras se cargan los datos
-  if (loading) {
+  if (error && !data) {
     return (
-      <div className="h-screen w-screen flex items-center justify-center bg-white dark:bg-black text-black dark:text-white">
-        <div className="text-center">
-          <div className="text-3xl mb-4">LOADING_SYSTEM...</div>
-          <div className="text-sm opacity-60">Initializing GYM_PROGRESS backend connection</div>
+      <div className="state">
+        <div className="box">
+          <div className="logo"><div className="logo-mark" /><span className="logo-text">Forja</span></div>
+          <h2 className="h2">{error}</h2>
+          <span className="muted" style={{ fontSize: 14 }}>Comprueba que el backend está en marcha en <span className="mono">{(import.meta as any).env?.VITE_API_URL ?? 'http://localhost:8200/api'}</span>.</span>
+          <button className="btn btn-primary" onClick={() => { setError(null); load(true); }}>Reintentar</button>
         </div>
       </div>
     );
   }
+  if (!data) {
+    return (
+      <div className="state">
+        <div className="logo"><div className="logo-mark" /><span className="logo-text">Forja</span></div>
+      </div>
+    );
+  }
 
-  return (
-    <AppContext.Provider
-      value={{
-        theme,
-        toggleTheme,
-        dailySteps,
-        height,
-        weight,
-        trainingSessions,
-        exercises,
-        addTrainingSession,
-        addExercise,
-        addExerciseSet,
-        loading,
-        error
-      }}
-    >
-      {children}
-    </AppContext.Provider>
-  );
+  const value: AppContextType = {
+    ...data,
+    theme,
+    accent,
+    version,
+    setTheme: t => { setThemeState(t); savePref({ theme: t }); },
+    setAccent: a => { setAccentState(a); savePref({ accent: a }); },
+    updateProfile: async p => {
+      const profile = await api.updateProfile(p);
+      setData(d => (d ? { ...d, profile } : d));
+      if ('weeklyGoal' in p) await load();
+    },
+    createSession: async s => { const created = await api.createSession(s); await load(); return created; },
+    deleteSession: async id => { await api.deleteSession(id); await load(); },
+    createExercise: async e => { const created = await api.createExercise(e); await load(); return created; },
+    addBodyWeight: async (kgValue, date) => { await api.addBodyWeight(kgValue, date); await load(); },
+    toast,
+    flash,
+  };
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
 
 export function useApp() {
-  const context = useContext(AppContext);
-  if (!context) {
-    throw new Error('useApp must be used within AppProvider');
-  }
-  return context;
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp debe usarse dentro de AppProvider');
+  return ctx;
 }
